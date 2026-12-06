@@ -21,6 +21,11 @@ class ClaudeUsageUiTests(unittest.TestCase):
             page.set_quota({'observed_at': datetime.now().timestamp(), 'windows': {
                 'five_hour': {'used_percentage': 45, 'resets_at': datetime.now().timestamp()+3600}}})
             page.set_usage({'days': [], 'total_7d': 1234})
+            page.set_tasks([
+                {'source':'codex','state':'working','title':'Codex private task','updated':3},
+                {'source':'claude','state':'working','title':'Claude report','updated':2},
+                {'source':'claude','state':'complete','title':'Claude earlier','updated':1},
+            ])
             bubble.show_page('claude', page)
             bubble.size_transition.complete()
             APP.processEvents()
@@ -32,6 +37,10 @@ class ClaudeUsageUiTests(unittest.TestCase):
             self.assertEqual(page.quota_labels['five_hour'].text(), '55%')
             self.assertEqual(page.quota_labels['seven_day'].text(), '—')
             self.assertIn('1,234', page.total.text())
+            self.assertEqual(page.task_count.text(),'1 个进行中')
+            shown=' '.join(page.task_rows.itemAt(i).widget().text() for i in range(page.task_rows.count()))
+            self.assertIn('Claude report',shown)
+            self.assertNotIn('Codex private task',shown)
             bubble.return_to_status()
             bubble.size_transition.complete()
             APP.processEvents()

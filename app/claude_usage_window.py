@@ -64,6 +64,22 @@ class ClaudeUsageWindow(QWidget):
         layout = QVBoxLayout(body)
         layout.setContentsMargins(4,10,4,12)
         layout.setSpacing(8)
+        task_heading = QHBoxLayout()
+        label = QLabel('当前任务')
+        label.setStyleSheet('font-size:12px;font-weight:600;color:#b85f30;')
+        self.task_count = QLabel('0 个进行中')
+        self.task_count.setAlignment(Qt.AlignmentFlag.AlignRight)
+        self.task_count.setStyleSheet('font-size:11px;color:#756357;')
+        task_heading.addWidget(label)
+        task_heading.addWidget(self.task_count,1)
+        layout.addLayout(task_heading)
+        self.task_card = QWidget(body)
+        self.task_card.setObjectName('claude_quota_card')
+        self.task_rows = QVBoxLayout(self.task_card)
+        self.task_rows.setContentsMargins(10,8,10,8)
+        self.task_rows.setSpacing(5)
+        layout.addWidget(self.task_card)
+        self.set_tasks([])
         title = QLabel('Claude Code 用量')
         title.setStyleSheet('font-size:15px;font-weight:600;color:#b85f30;')
         layout.addWidget(title)
@@ -130,6 +146,30 @@ class ClaudeUsageWindow(QWidget):
         self.source.setStyleSheet('color:#756357;font-size:10px;')
         layout.addWidget(self.source)
         layout.addStretch(1)
+
+    def set_tasks(self, items):
+        """Only Claude Code sessions may appear in this page's task section."""
+        from conversation_roster import ACTIVE, LABELS
+        tasks = [item for item in items if item.get('source') == 'claude']
+        active = [item for item in tasks if item.get('state') in ACTIVE]
+        self.task_count.setText(f'{len(active)} 个进行中')
+        selected = sorted(tasks,key=lambda item:(item.get('state') not in ACTIVE,
+                                                -item.get('updated',0)))[:2]
+        while self.task_rows.count():
+            child = self.task_rows.takeAt(0).widget()
+            if child is not None:child.hide();child.deleteLater()
+        if not selected:
+            empty = QLabel('暂无 Claude Code 任务',self.task_card)
+            empty.setStyleSheet('font-size:11px;color:#756357;')
+            self.task_rows.addWidget(empty)
+            return
+        for item in selected:
+            state = LABELS.get(item.get('state'),'待命')
+            row = QLabel(str(item.get('title') or 'Claude 会话')+'  '+state,self.task_card)
+            row.setWordWrap(True)
+            row.setTextFormat(Qt.TextFormat.PlainText)
+            row.setStyleSheet('font-size:11px;color:#44382f;')
+            self.task_rows.addWidget(row)
 
     def set_quota(self, snapshot):
         windows = snapshot.get('windows', {})

@@ -728,6 +728,7 @@ class DesktopPet(EnhancedPet):
         if event.get('kind')=='complete' and not self.bubble.status_indicator.notify_complete(event):return
         if event.get('kind') in ('status','complete'):
             self.bubble.roster.observe(event)
+            if source=='claude' and self.claude_window:self.claude_window.set_tasks(self.bubble.roster.items.values())
         if event.get('kind') in ('status','complete'):self.bubble.task_updated(event)
         elif event.get('kind')=='codex_presence':
             self.reactions.present=event.get('open')
@@ -1279,6 +1280,7 @@ class DesktopPet(EnhancedPet):
             self.claude_window=ClaudeUsageWindow(self.bubble)
         self.claude_window.set_usage(self.claude_usage_snapshot)
         self.claude_window.set_quota(self.claude_limits_snapshot)
+        self.claude_window.set_tasks(self.bubble.roster.items.values())
         self.show_panel(self.claude_window)
 
     def open_quota_comparison(self):

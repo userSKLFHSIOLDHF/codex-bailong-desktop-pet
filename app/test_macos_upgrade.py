@@ -99,6 +99,10 @@ class UpgradeTests(unittest.TestCase):
         self.assertIs(self.pet.bubble.editor_stack.currentWidget(),self.pet.claude_window)
         self.assertFalse(self.pet.claude_window.isWindow())
         self.assertEqual(self.pet.bubble._navigation_segments.currentData(),'claude')
+        self.pet.on_activity(dict(kind='status',source='claude',session='33333333-3333-3333-3333-333333333333',
+                                  turn='claude-turn',state='working',title='Claude only task'))
+        self.assertEqual(self.pet.claude_window.task_count.text(),'1 个进行中')
+        self.assertIn('Claude only task',self.pet.claude_window.task_rows.itemAt(0).widget().text())
     def test_native_menu_bar_tooltip_and_no_hover_polling(self):
         self.pet.quota_windows=[dict(name='5小时',remaining=64,resetsAt=None)]
         self.pet._refresh_tray_icon()

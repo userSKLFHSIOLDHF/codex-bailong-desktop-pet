@@ -4,12 +4,40 @@ import unittest
 from PySide6.QtCore import QRect,QObject,QEvent,Qt
 from PySide6.QtGui import QPalette,QColor
 from PySide6.QtWidgets import QApplication,QWidget,QCheckBox,QLineEdit
+from PySide6.QtTest import QTest
 from compact_bubble import CompactBubble
 
 APP=QApplication.instance() or QApplication([])
 
 
 class PanelTests(unittest.TestCase):
+    def test_stalled_details_animation_releases_all_buttons(self):
+        b=self.b;b.toggle_details();t=b.size_transition
+        self.assertTrue(t.running)
+        t.animation.pause()
+        QTest.qWait(t.animation.duration()+260)
+        APP.processEvents()
+        self.assertFalse(t.running)
+        self.assertFalse(t.cover.isVisible())
+        self.assertTrue(b.layout.isEnabled())
+        seen=[];b.refreshAllRequested.connect(lambda:seen.append(True))
+        QTest.mouseClick(b.refresh_button,Qt.MouseButton.LeftButton)
+        self.assertEqual(seen,[True])
+    def test_claude_round_trip_keeps_details_and_other_buttons_clickable(self):
+        from claude_usage_window import ClaudeUsageWindow
+        b=self.b
+        b.toggle_details();b.size_transition.complete();APP.processEvents()
+        b.show_page('claude',ClaudeUsageWindow(b));b.size_transition.complete();APP.processEvents()
+        b.return_to_status();b.size_transition.complete();APP.processEvents()
+        details=b.findChild(__import__('PySide6.QtWidgets',fromlist=['QToolButton']).QToolButton,'bubble_details')
+        QTest.mouseClick(details,Qt.MouseButton.LeftButton)
+        b.size_transition.complete();APP.processEvents()
+        seen=[];b.refreshAllRequested.connect(lambda:seen.append(True))
+        QTest.mouseClick(b.refresh_button,Qt.MouseButton.LeftButton);APP.processEvents()
+        self.assertFalse(b.size_transition.running)
+        self.assertFalse(b.size_transition.cover.isVisible())
+        self.assertTrue(b.layout.isEnabled())
+        self.assertEqual(seen,[True])
     def test_handoff_bitmap_is_submitted_before_hiding_the_live_card(self):
         from unittest.mock import patch
         events=[];original=self.b.setWindowOpacity
