@@ -666,6 +666,7 @@ class CompactBubble(Bubble):
             shortcut.toggled.connect(lambda checked,k=key:self.optionRequested.emit(k,checked));actions.addWidget(shortcut)
             if key=='wandering' and self.movement_locked:shortcut.setEnabled(False);shortcut.setToolTip('移动已锁定，请在设置中解除锁定')
         self._navigation_widget=toolbar
+        self._navigation_palette()
         return toolbar
     def _navigation_palette(self):
         tabs=getattr(self,'_navigation_segments',None)
@@ -675,6 +676,29 @@ class CompactBubble(Bubble):
         for key,button in tabs.buttons.items():
             style=self._navigation_styles[key]
             set_theme_style(button,style+('QToolButton:checked{color:#a84e21;}' if claude else ''))
+        controls=[]
+        toolbar=getattr(self,'_navigation_widget',None)
+        if toolbar is not None:
+            controls.extend(button for name in ('bubble_pin','bubble_move')
+                            if (button:=toolbar.findChild(QToolButton,name)) is not None)
+        close=getattr(self,'editor_close_button',None)
+        if close is not None:controls.append(close)
+        for button in controls:
+            if not hasattr(button,'_regular_icon'):button._regular_icon=button.icon()
+            if not hasattr(button,'_regular_style'):button._regular_style=theme_style_source(button)
+            if claude:
+                pixmap=button._regular_icon.pixmap(QSize(16,16))
+                painter=QPainter(pixmap)
+                painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceIn)
+                painter.fillRect(pixmap.rect(),QColor('#b85f30'))
+                painter.end()
+                button.setIcon(QIcon(pixmap))
+                set_theme_style(button,button._regular_style.replace('background:#f0eaf5','background:#f7ede6')
+                                .replace('background:#e0d3eb','background:#edcfbb')
+                                .replace('background:#e8dff0','background:#f3ddcd'))
+            else:
+                button.setIcon(button._regular_icon)
+                set_theme_style(button,button._regular_style)
     def _redraw_editor(self):
         self._redrawing=True
         self._last_compact_surface=None
@@ -689,7 +713,9 @@ class CompactBubble(Bubble):
             codex=action_button('external','打开 Codex',keyboard=True,hit_size=25);codex.setObjectName('open_codex');codex.clicked.connect(lambda:self.codexRequested.emit());row.addWidget(codex)
             self.editor_codex_button=codex
             close=action_button('collapse','收起到正常卡片',keyboard=True,hit_size=26);close.clicked.connect(self.collapse_to_normal);row.addWidget(close)
+            self.editor_close_button=close
             self.add(header);self.add(self.navigation());self.add(self.editor_stack)
+            self._navigation_palette()
         self.editor_title.setText('白龙 '+({'chat':'聊天','settings':'设置','help':'使用说明','claude':'Claude Code'}.get(self.panel_page,'详情')))
         self.editor_title.setStyleSheet('color:#a84e21;' if self.panel_page=='claude' else '')
         self.editor_codex_button.setVisible(self.panel_page=='chat')
