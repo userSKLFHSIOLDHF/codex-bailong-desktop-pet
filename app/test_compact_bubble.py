@@ -18,6 +18,18 @@ def settle():
     app.processEvents()
 
 class BubbleTests(unittest.TestCase):
+    def test_capsule_prefers_running_task_after_completion_notice(self):
+        b=self.bubble
+        b.roster.observe(dict(kind='complete',source='claude',session='done',turn='turn-1'))
+        b.status_indicator.notify_complete(dict(session='done',turn='turn-1'))
+        b.roster.observe(dict(kind='status',source='codex',session='running',turn='turn-2',state='working'))
+        b.set_mode('mini');settle()
+        self.assertIn('已完成',b.status_indicator.session_summary)
+        b.status_indicator.completion_times[('done','turn-1')]-=4
+        b.refresh_status()
+        self.assertIn('执行',b.status_indicator.session_summary)
+        self.assertNotIn('已完成',b.status_indicator.session_summary)
+        self.assertFalse(b._completion_caption_timer.isActive())
     def test_short_operation_survives_same_batch_background_updates(self):
         from enhanced_core import ActivityReducer
         from unittest.mock import patch

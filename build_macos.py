@@ -13,7 +13,7 @@ from sustained_assets import seam_items
 from platform_paths import BUNDLE_ID
 NAME='BailongEnhanced'
 # Community macOS release number on top of the upstream version; bump the suffix per macOS release.
-MAC_VERSION=f'{VERSION}-mac.1'
+MAC_VERSION=f'{VERSION}-mac.7'
 # Data the frozen app reads below platform_paths.app_root() (Contents/Resources).
 DATA=['app/fonts','app/sounds','app/branding','app/licenses','app/material_catalog.json','app/book_catalog.json']
 
@@ -24,15 +24,12 @@ def fresh(parent,stamp):
     path.mkdir(parents=True);return path
 
 def icon(work):
-    """Build an .icns from the Windows .ico; the largest frame is 256 px."""
+    """Build an .icns from the Windows .ico for the local macOS bundle."""
     from PIL import Image
-    iconset=work/'bailong.iconset';iconset.mkdir()
     with Image.open(ROOT/'app/branding/bailong.ico') as im:
         im.size=max(im.ico.sizes());source=im.convert('RGBA')
-    for px in (16,32,64,128,256,512):
-        source.resize((px,px),Image.Resampling.LANCZOS).save(iconset/f'icon_{px}x{px}.png')
-        if px<=256:source.resize((px*2,px*2),Image.Resampling.LANCZOS).save(iconset/f'icon_{px}x{px}@2x.png')
-    target=work/'bailong.icns';subprocess.run(['iconutil','-c','icns',str(iconset),'-o',str(target)],check=True)
+    target=work/'bailong.icns'
+    source.resize((1024,1024),Image.Resampling.LANCZOS).save(target,format='ICNS')
     return target
 
 def materials():

@@ -4,12 +4,65 @@ import unittest
 from PySide6.QtCore import QRect,QObject,QEvent,Qt
 from PySide6.QtGui import QPalette,QColor
 from PySide6.QtWidgets import QApplication,QWidget,QCheckBox,QLineEdit
+from PySide6.QtTest import QTest
 from compact_bubble import CompactBubble
 
 APP=QApplication.instance() or QApplication([])
 
 
 class PanelTests(unittest.TestCase):
+    def test_details_can_be_clicked_repeatedly_without_dragging_pet(self):
+        from PySide6.QtWidgets import QToolButton
+        b=self.b;seen=[];b.refreshAllRequested.connect(lambda:seen.append(True))
+        for expanded in (True,False,True,False):
+            details=next(w for w in b.findChildren(QToolButton,'bubble_details') if w.isVisible())
+            QTest.mouseClick(details,Qt.MouseButton.LeftButton)
+            b.size_transition.complete();APP.processEvents()
+            self.assertEqual(b.expanded,expanded)
+            self.assertFalse(b.testAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents))
+            self.assertFalse(b.windowHandle().flags()&Qt.WindowType.WindowTransparentForInput)
+            self.assertFalse(b.size_transition.cover.isVisible())
+        QTest.mouseClick(b.refresh_button,Qt.MouseButton.LeftButton)
+        self.assertEqual(seen,[True])
+    def test_failed_details_rebuild_restores_live_input(self):
+        from unittest.mock import patch
+        b=self.b
+        with patch.object(b,'redraw',side_effect=RuntimeError('synthetic details failure')):
+            with self.assertRaises(RuntimeError):b.toggle_details()
+        self.assertFalse(b.size_transition.running)
+        self.assertFalse(b.size_transition.preparing)
+        self.assertFalse(b.size_transition.cover.isVisible())
+        self.assertTrue(b.layout.isEnabled())
+    def test_stalled_details_animation_releases_all_buttons(self):
+        b=self.b;b.toggle_details();t=b.size_transition
+        self.assertTrue(t.running)
+        t.animation.pause()
+        QTest.qWait(t.animation.duration()+260)
+        APP.processEvents()
+        self.assertFalse(t.running)
+        self.assertFalse(t.cover.isVisible())
+        self.assertTrue(b.layout.isEnabled())
+        seen=[];b.refreshAllRequested.connect(lambda:seen.append(True))
+        QTest.mouseClick(b.refresh_button,Qt.MouseButton.LeftButton)
+        self.assertEqual(seen,[True])
+    def test_claude_round_trip_keeps_details_and_other_buttons_clickable(self):
+        from claude_usage_window import ClaudeUsageWindow
+        b=self.b
+        b.toggle_details();b.size_transition.complete();APP.processEvents()
+        b.show_page('claude',ClaudeUsageWindow(b));b.size_transition.complete();APP.processEvents()
+        b.return_to_status();b.size_transition.complete();APP.processEvents()
+        APP.sendPostedEvents(None,QEvent.Type.DeferredDelete)
+        b.redraw();APP.processEvents()
+        self.assertIsNone(b.editor_close_button)
+        details=b.findChild(__import__('PySide6.QtWidgets',fromlist=['QToolButton']).QToolButton,'bubble_details')
+        QTest.mouseClick(details,Qt.MouseButton.LeftButton)
+        b.size_transition.complete();APP.processEvents()
+        seen=[];b.refreshAllRequested.connect(lambda:seen.append(True))
+        QTest.mouseClick(b.refresh_button,Qt.MouseButton.LeftButton);APP.processEvents()
+        self.assertFalse(b.size_transition.running)
+        self.assertFalse(b.size_transition.cover.isVisible())
+        self.assertTrue(b.layout.isEnabled())
+        self.assertEqual(seen,[True])
     def test_handoff_bitmap_is_submitted_before_hiding_the_live_card(self):
         from unittest.mock import patch
         events=[];original=self.b.setWindowOpacity

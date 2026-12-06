@@ -1,3 +1,15 @@
+# Claude Code 联动候选（2026-12-06）
+
+mac.7 修复：真实用户数据的 `error.log` 显示，从编辑页返回后 `_navigation_palette` 继续访问已随旧编辑标题删除的按钮，后续刷新报 `Internal C++ object ... already deleted`；切页事务可能因此留下未完成的遮罩。现在重建时清理旧按钮引用、跳过失效 Qt 控件，切页失败时恢复原页面与输入；Cocoa 形变结束重新同步卡片命中测试和层叠。胶囊状态在有任务运行时优先显示运行状态，只有新完成提醒的前三秒显示「已完成」，然后自动切回运行状态。相关 60 项离屏测试通过，最终 mac.7 包体签名和镜像校验通过，已实装并用原生鼠标验证 Claude→状态→收起→再展开与胶囊「执行」文案。
+
+详情按钮后续修复：Claude 页现在先显示仅含 Claude Code 会话的任务区。同尺寸页切换曾漏掉 `claude` 页序，已补齐；详情形变若动画暂停，输入兜底定时器会完成交接并移除遮罩，防止其他按钮被持续挡住。已用暂停动画回归和 macOS 原生窗口点击检查验证；本地候选更新为 1.8.0-mac.5。
+
+后续界面调整：Claude 用量已放入桌宠展开面板第四个「Claude」页签，原菜单入口打开同一页；布局沿用状态页的卡片、图表和详情层级，额度强调色为橙色。新增切页及余额显示回归，本地候选包使用 1.8.0-mac.4，仍须以最终源码验收。Codex 任务行的「运行了命令」为已完成动作摘要，「执行中」表示会话本轮仍活动，不能据此断定该命令卡住。
+
+分支 `codex/claude-code-monitor` 在 Mac 版增加 Claude Code 本地会话状态、完成提醒、近 7 天 Token 图表和 5 小时/7 天额度视图。会话读取器只取 JSONL 结构与用量字段；额度桥接保留原状态栏命令，配置说明见 [MACOS.md](docs/MACOS.md)。Codex 监控仍独立运行。Mac 前台限定模式同时认可 Claude 桌面端。额度需要 Claude Code 状态栏在 API 响应后提供字段；当前本机尚无实时额度样本，不能把桥接模拟测试写成真实额度验收。
+
+本机 macOS 26.1 无法运行原公开包内置的 macOS 27 Python（缺少 `_dup3`）；本候选使用本机 Homebrew Python 3.12.10 构建，Python 框架最低系统版本为 macOS 13。构建图标改由 Pillow 直接生成 ICNS，避开 `iconutil` 对原图标集的 Invalid Iconset 错误。发布前仍需用最终源码重建、验收并核对安装包。
+
 # macOS 1.8.0 社区预发布（2026-11-18）
 
 分支 `codex/macos-1.8.0` 已通过 PR #4 合入 fork main。[1.8.0-mac.1](https://github.com/Kki1ds/codex-bailong-desktop-pet/releases/tag/v1.8.0-mac.1) 指向 `5f8b2bc`，DMG 和校验文件已匿名下载核验。合并源码、签名镜像和验证结果见 [1.8.0-mac.1 验收记录](docs/releases/v1.8.0-mac.1.md)。

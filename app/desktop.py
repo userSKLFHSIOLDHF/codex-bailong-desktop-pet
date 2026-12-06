@@ -6,6 +6,7 @@ import math
 import os
 import random
 import shutil
+import subprocess
 import sys
 import time
 import threading
@@ -59,6 +60,7 @@ class DesktopPet(EnhancedPet):
         self.drag_samples=deque(maxlen=12);self.press_feedback=0;self.buffer_until=0
         self._drag_pointer=None;self._last_drag_move=0.
         self.pending_completion=None;self.settings_dialog=None;self.chat_window=None
+        self.claude_window=None;self.claude_usage_snapshot={};self.claude_limits_snapshot={}
         self.reactions=StatusReactions(time.monotonic());self.last_reaction=None
         self.character_dir=STATE_DIR/'characters';self.character_dir.mkdir(exist_ok=True)
         self.created_at=time.monotonic();self.decode_error=None
@@ -95,6 +97,7 @@ class DesktopPet(EnhancedPet):
         self.bubble.quotaCompareRequested.connect(self.open_quota_comparison)
         self.bubble.settingsRequested.connect(self.open_settings)
         self.bubble.chatRequested.connect(self.open_chat)
+        self.bubble.claudeRequested.connect(self.open_claude_usage)
         self.bubble.shortcutRequested.connect(self.open_shortcut)
         self.bubble.codexRequested.connect(self.open_assistant)
         self.bubble.conversationRequested.connect(self.open_conversation)
@@ -665,6 +668,36 @@ class DesktopPet(EnhancedPet):
 
     @measured('ui_activity')
     def on_activity(self,event):
+        source=event.get('source','codex')
+        kind=event.get('kind')
+        if kind=='claude_usage':
+            self.claude_usage_snapshot=event.get('snapshot',{})
+            if self.claude_window:self.claude_window.set_usage(self.claude_usage_snapshot)
+            return
+        if kind=='claude_quota':
+            self.claude_limits_snapshot=event.get('snapshot',{})
+            if self.claude_window:self.claude_window.set_quota(self.claude_limits_snapshot)
+            return
+        if kind in ('status','complete'):
+            from session_read_state import session_id
+            if source=='claude':
+                sessions=getattr(self,'_claude_activity',{})
+                sid=session_id(event.get('session',''))
+                if kind=='complete' or event.get('state') not in ('thinking','working','responding','waiting'):
+                    sessions.pop(sid,None)
+                else:sessions[sid]=event.get('state')
+                self._claude_activity=sessions
+            elif kind=='status':
+                self._codex_activity=(max(0,int(event.get('active') or 0)),max(0,int(event.get('waiting') or 0)),event.get('state','idle'))
+            elif kind=='complete':
+                previous=getattr(self,'_codex_activity',(0,0,'idle'))
+                self._codex_activity=(max(0,previous[0]-1),min(previous[1],max(0,previous[0]-1)),previous[2])
+            codex_active,codex_waiting,codex_state=getattr(self,'_codex_activity',(0,0,'idle'))
+            claude=getattr(self,'_claude_activity',{})
+            active=codex_active+len(claude)
+            waiting=codex_waiting+sum(state=='waiting' for state in claude.values())
+            merged_state='waiting' if active and active==waiting else 'working' if active else 'complete' if kind=='complete' else codex_state
+            aggregate=dict(event,active=active,waiting=waiting,state=merged_state)
         if event.get('kind')=='hidden_sessions':
             from session_read_state import session_id
             excluded={session_id(s) for s in event.get('sessions',[])}
@@ -695,16 +728,20 @@ class DesktopPet(EnhancedPet):
         if event.get('kind')=='complete' and not self.bubble.status_indicator.notify_complete(event):return
         if event.get('kind') in ('status','complete'):
             self.bubble.roster.observe(event)
+            if source=='claude' and self.claude_window:self.claude_window.set_tasks(self.bubble.roster.items.values())
         if event.get('kind') in ('status','complete'):self.bubble.task_updated(event)
         elif event.get('kind')=='codex_presence':
             self.reactions.present=event.get('open')
             self.bubble.codex_open=event.get('open');self.bubble.evaluate_mode();return
         if event.get('kind')=='complete':
-            title=clean_text(event.get('title','Codex 任务'),70)
+            label='Claude' if source=='claude' else 'Codex'
+            title=clean_text(event.get('title',label+' 任务'),70)
             self._priority=10
-            try:self.say('Codex 任务完成啦！\n'+title,14000)
+            try:self.say(label+' 任务完成啦！\n'+title,14000)
             finally:self._priority=0
-            self.notify('Codex 任务已完成',title);self._completion_quota_refresh.request()
+            self.notify(label+' 任务已完成',title)
+            if source=='codex':self._completion_quota_refresh.request()
+            self.bubble.status_indicator.observe(aggregate)
             self.complete_animation(event)
         else:
             if event.get('kind')=='status':
@@ -712,7 +749,7 @@ class DesktopPet(EnhancedPet):
                 if self.reactions.completion is None:self.pending_completion=None
             elif event.get('kind')=='monitor_error':
                 self.reactions.observe(dict(state='offline',text='监听异常',active=0),time.monotonic())
-            super().on_activity(event)
+            super().on_activity(aggregate if kind=='status' else event)
             if event.get('kind')=='status':self.quiet_background_speech()
             if event.get('kind')=='status' and self.settings.get('status_actions',True) and self.bubble.status_indicator.is_busy() and self.walking and not (self.dragging or self.throwing):
                 self.stop_walk(land=True)
@@ -1153,7 +1190,8 @@ class DesktopPet(EnhancedPet):
             self.bubble.raise_();self.bubble.activateWindow()
             if self.bubble.windowHandle():self.bubble.windowHandle().requestActivate()
             QApplication.setActiveWindow(self.bubble)
-            self.bubble.show_page('settings' if panel is self.settings_dialog else 'chat',panel)
+            key='settings' if panel is self.settings_dialog else 'claude' if panel is self.claude_window else 'chat'
+            self.bubble.show_page(key,panel)
             if panel is self.chat_window and panel.pages.currentWidget() is panel.chat_body:panel.input.setFocus()
             elif panel is self.settings_dialog:panel.tabs.tabBar().setFocus()
             self._focus_editor_override=False
@@ -1205,6 +1243,7 @@ class DesktopPet(EnhancedPet):
     def build_menu(self,menu,tray=False):
         menu.clear()
         for command in ('status','chat','settings'):self.menu_command(menu,command)
+        menu.addAction('Claude 用量与额度',self.open_claude_usage)
         menu.addSeparator()
         self.menu_command(menu,'visible')
         if tray:self.menu_command(menu,'recover')
@@ -1234,6 +1273,15 @@ class DesktopPet(EnhancedPet):
             self.bubble.report.refreshRequested.connect(self.refresh_report)
         self.bubble.report.set_snapshot(self.bubble.token_snapshot)
         self.bubble.report.open()
+
+    def open_claude_usage(self):
+        if self.claude_window is None:
+            from claude_usage_window import ClaudeUsageWindow
+            self.claude_window=ClaudeUsageWindow(self.bubble)
+        self.claude_window.set_usage(self.claude_usage_snapshot)
+        self.claude_window.set_quota(self.claude_limits_snapshot)
+        self.claude_window.set_tasks(self.bubble.roster.items.values())
+        self.show_panel(self.claude_window)
 
     def open_quota_comparison(self):
         if self.bubble.report is not None and self.bubble.report.requested and self.bubble.report.page=='cycle':
@@ -1284,6 +1332,12 @@ class DesktopPet(EnhancedPet):
         except OSError as error:self.say(str(error),6000)
     def open_conversation(self,session):
         self.recently_visited=getattr(self,'recently_visited',{});self.recently_visited[session]=time.monotonic()
+        if self.bubble.roster.items.get(session,{}).get('source')=='claude':
+            if sys.platform=='darwin':
+                try:subprocess.Popen(['open','-a','Claude'],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+                except OSError:self.say('无法打开 Claude，请手动切换到对应会话',6000)
+            else:self.say('请在 Claude Code 中切换到对应会话',6000)
+            return
         try:self.codex_navigation.open(session)
         except OSError as error:self.say(str(error),6000)
     def open_data(self):

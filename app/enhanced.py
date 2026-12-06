@@ -7,6 +7,7 @@ import json
 import math
 import os
 import random
+import sqlite3
 import sys
 import threading
 import queue
@@ -75,6 +76,12 @@ class ActivityThread(QThread):
         self.last_health_scan=-10
         from activity_targets import ActivityTargets
         self.targets=ActivityTargets();self.context_lock=threading.Lock();self.displayed=();self.visited=();self.last_active_scan=-20
+        from claude_code_monitor import ClaudeCodeMonitor
+        self.claude_monitor=ClaudeCodeMonitor(events_path=STATE_DIR/'claude-events.jsonl')
+        from claude_usage import ClaudeUsageIndex
+        self.claude_usage_index=ClaudeUsageIndex(self.claude_monitor.root,STATE_DIR/'claude-usage.sqlite3')
+        self.claude_usage_reader=None;self.last_claude_usage_scan=-120
+        self.last_claude_limit_scan=-15;self.last_claude_limits=None
     def run(self):
         from codex_live_status import LiveStatusReader
         if self.wsl:
@@ -187,10 +194,31 @@ class ActivityThread(QThread):
             elif self.project_wake.is_set() and not self.stop.is_set() and (self.token_reader is None or not self.token_reader.is_alive()):
                 self.token_reader=threading.Thread(target=self.read_project_range,name='BailongCostRange',daemon=True)
                 self.token_reader.start()
+            try:
+                for event in self.claude_monitor.poll():self.event.emit(event)
+            except (OSError,ValueError):
+                # Claude is optional; its files must not interrupt Codex monitoring.
+                pass
+            if time.monotonic()-self.last_claude_usage_scan>=120 and (self.claude_usage_reader is None or not self.claude_usage_reader.is_alive()):
+                self.last_claude_usage_scan=time.monotonic()
+                self.claude_usage_reader=threading.Thread(target=self.read_claude_usage,name='BailongClaudeUsage',daemon=True)
+                self.claude_usage_reader.start()
+            if time.monotonic()-self.last_claude_limit_scan>=15:
+                self.last_claude_limit_scan=time.monotonic()
+                from claude_usage import read_limits
+                try:limits=read_limits(STATE_DIR/'claude-limits.json')
+                except (OSError,ValueError,TypeError):limits={}
+                if limits!=self.last_claude_limits:
+                    self.last_claude_limits=limits;self.event.emit(dict(kind='claude_quota',snapshot=limits))
             self.stop.wait(1)
         if self.token_reader:self.token_reader.join(4)
         if self.presence_reader:self.presence_reader.join(1)
         if self.live_reader:self.live_reader.join(2)
+        if self.claude_usage_reader:self.claude_usage_reader.join(4)
+    def read_claude_usage(self):
+        try:snapshot=self.claude_usage_index.snapshot()
+        except (OSError,ValueError,sqlite3.Error):return
+        if not self.stop.is_set():self.event.emit(dict(kind='claude_usage',snapshot=snapshot))
     def set_context(self,displayed,visited=()):
         with self.context_lock:self.displayed=tuple(displayed);self.visited=tuple(visited)
     def set_week_cycle(self,cycle):

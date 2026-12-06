@@ -448,6 +448,7 @@ class CompactBubble(Bubble):
     chatRequested=Signal()
     shortcutRequested=Signal()
     codexRequested=Signal()
+    claudeRequested=Signal()
     conversationRequested=Signal(str)
     optionRequested=Signal(str,bool)
     modeChanged=Signal(str)
@@ -481,6 +482,9 @@ class CompactBubble(Bubble):
         self._short_status_timer=QTimer(self)
         self._short_status_timer.setSingleShot(True)
         self._short_status_timer.timeout.connect(self.refresh_status)
+        self._completion_caption_timer=QTimer(self)
+        self._completion_caption_timer.setSingleShot(True)
+        self._completion_caption_timer.timeout.connect(self.refresh_status)
         self.panel_page='status';self._editor_origin=None;self._editor_positioned=False;self.editor_stack=QStackedWidget(self);self.editor_stack.hide();self.editor_title=None
         self.editor_stack.setObjectName('integrated_contents')
         set_theme_style(self.editor_stack,editor_stylesheet(FONT_CSS))
@@ -505,6 +509,9 @@ class CompactBubble(Bubble):
         # The compact shared widgets must outlive a small-screen scroll wrapper.
         self._status_body_layout=None;self._status_scroll=None
         self._task_count=None;self._task_dot=None
+        # The editor header is rebuilt, and its buttons are deleted with it.
+        # Keeping a Python reference lets palette updates call a dead Qt object.
+        self.editor_close_button=None;self.editor_codex_button=None;self.editor_title=None
         self.status_view.setParent(self.content)
         if self._details_cache is not None:
             self._details_cache.setParent(self.content);self._details_cache.hide()
@@ -563,13 +570,18 @@ class CompactBubble(Bubble):
         if self.size_transition.running:self._pending_navigation=('toggle',None);self._pending_mode=None;return
         if self.panel_page!='status':self.collapse_to_normal();return
         self.size_transition.begin();self.expanded=not self.expanded;self._details_navigation=True
-        try:self.redraw()
+        try:
+            self.redraw()
+            self.size_transition.commit()
+        except Exception:
+            self.size_transition.cancel()
+            raise
         finally:self._details_navigation=False
-        self.size_transition.commit()
     def show_status(self,expanded=True):
         if self.size_transition.running:self._pending_navigation=('status',expanded);self._pending_mode=None;return
         self.size_transition.begin()
         self.panel_page='status';self.expanded=expanded;self._editor_origin=None;self._editor_positioned=False
+        self._navigation_palette()
         self._editing_flags(False);self.redraw();self.size_transition.commit()
     def return_to_status(self):
         if self.size_transition.running:self._pending_navigation=('return',None);self._pending_mode=None;return
@@ -577,6 +589,7 @@ class CompactBubble(Bubble):
         origin=self._editor_origin or dict(expanded=False,bubble_mode=self.bubble_mode,auto_compact=self.auto_compact,
                                            minimal_normal_open=self._minimal_normal_open)
         self.size_transition.begin();self.panel_page='status';self.expanded=origin['expanded']
+        self._navigation_palette()
         self.bubble_mode=origin['bubble_mode'];self.auto_compact=origin['auto_compact']
         self._minimal_normal_open=origin.get('minimal_normal_open',False)
         self._editor_origin=None;self._editor_positioned=False;self._manual_grace_until=time.monotonic()+15
@@ -597,19 +610,27 @@ class CompactBubble(Bubble):
         if self.size_transition.running:self._pending_navigation=(key,widget);self._pending_mode=None;return
         # Settings uses the same linked report morph as expanded status.
         if self.report and key!='settings':self.report.dismiss()
+        previous=(self.panel_page,self.expanded,self._editor_origin,self._editor_positioned)
         self.size_transition.begin()
-        entering=self.panel_page=='status'
-        if entering:self._editor_origin=dict(expanded=self.expanded,bubble_mode=self.bubble_mode,
-                                             auto_compact=self.auto_compact,minimal_normal_open=self._minimal_normal_open)
-        if entering and key in ('chat','settings','help') and not self.expanded:
-            # Measure the real default status layout behind the transition,
-            # including current task rows and screen constraints.
-            self.expanded=True;self.redraw()
-        if key=='help' and self.panel_page!='help':self._help_height=self.content.height()
-        if self.editor_stack.indexOf(widget)<0:self.editor_stack.addWidget(widget)
-        self.editor_stack.setCurrentWidget(widget);widget.show();self.panel_page=key;self.expanded=True
-        if entering:self._editor_positioned=False
-        self._editing_flags(True);self.redraw();self.size_transition.commit()
+        try:
+            entering=self.panel_page=='status'
+            if entering:self._editor_origin=dict(expanded=self.expanded,bubble_mode=self.bubble_mode,
+                                                 auto_compact=self.auto_compact,minimal_normal_open=self._minimal_normal_open)
+            if entering and key in ('chat','settings','help','claude') and not self.expanded:
+                # Measure the real default status layout behind the transition,
+                # including current task rows and screen constraints.
+                self.expanded=True;self.redraw()
+            if key=='help' and self.panel_page!='help':self._help_height=self.content.height()
+            if self.editor_stack.indexOf(widget)<0:self.editor_stack.addWidget(widget)
+            self.editor_stack.setCurrentWidget(widget);widget.show();self.panel_page=key;self.expanded=True
+            if entering:self._editor_positioned=False
+            self._editing_flags(True);self.redraw();self.size_transition.commit()
+        except Exception:
+            self.panel_page,self.expanded,self._editor_origin,self._editor_positioned=previous
+            self.size_transition.cancel()
+            self._editing_flags(self.panel_page!='status')
+            self.redraw()
+            raise
     def native_editor_active(self):
         owner=self.owner_pet()
         return self.panel_page!='status' or getattr(owner,'_focus_editor_override',False)
@@ -630,9 +651,13 @@ class CompactBubble(Bubble):
             refresh(self) # Qt recomputes the window level on flag changes.
             if owner is not None:refresh_surfaces(owner)
     def navigation(self):
+        from shiboken6 import isValid
+        if self._navigation_widget is not None and not isValid(self._navigation_widget):
+            self._navigation_widget=None;self._navigation_segments=None
         if self._navigation_widget is not None:
             toolbar=self._navigation_widget;tabs=self._navigation_segments
             blocked=tabs.blockSignals(True);tabs.setCurrentIndex(tabs.findData(self.panel_page),False);tabs.blockSignals(blocked)
+            self._navigation_palette()
             for kind,value in (('pin',self.pinned),('move',self.wandering)):
                 button=toolbar.findChild(QToolButton,'bubble_'+kind)
                 blocked=button.blockSignals(True);button.setChecked(value);button.blockSignals(blocked)
@@ -644,22 +669,58 @@ class CompactBubble(Bubble):
         from settings_controls import SlidingSegments
         toolbar=QWidget();toolbar.setObjectName('detail_shortcuts');toolbar.setFixedHeight(47)
         actions=QHBoxLayout(toolbar);actions.setContentsMargins(0,3,0,10);actions.setSpacing(5)
-        tabs=SlidingSegments([('状态','status'),('聊天','chat'),('设置','settings')],compact=True)
+        tabs=SlidingSegments([('状态','status'),('聊天','chat'),('设置','settings'),('Claude','claude')],compact=True)
         tabs.setFixedHeight(28);tabs.setProperty('largeCardPalette',True);tabs.layout().setSpacing(2)
         tabs.setObjectName('main_navigation');tabs.setCurrentIndex(tabs.findData(self.panel_page),False)
         for key,b in tabs.buttons.items():
             b.setObjectName('bubble_'+('details' if key=='status' else key))
             set_theme_style(b,theme_style_source(b).replace('QToolButton:checked{color:#393343;}',f'QToolButton:checked{{color:{PRIMARY};}}'))
+        self._navigation_styles={key:theme_style_source(button) for key,button in tabs.buttons.items()}
         tabs.currentIndexChanged.connect(lambda index:self.return_to_status() if tabs.currentData()=='status' else
-            self.chatRequested.emit() if tabs.currentData()=='chat' else self.settingsRequested.emit())
+            self.chatRequested.emit() if tabs.currentData()=='chat' else
+            self.settingsRequested.emit() if tabs.currentData()=='settings' else self.claudeRequested.emit())
         actions.addWidget(tabs,1);self._navigation_segments=tabs
+        self._navigation_palette()
         for kind,text,tip,key,value in [('pin','置顶','切换始终置顶','on_top',self.pinned),('move','移动','切换桌面自由移动','wandering',self.wandering)]:
             shortcut=action_button(kind,tip,keyboard=self.panel_page!='status',hit_size=25);shortcut.setCheckable(True);shortcut.setChecked(value)
             shortcut.setAccessibleName(text);shortcut.setProperty('headerActionHint','置顶' if key=='on_top' else '移动')
             shortcut.toggled.connect(lambda checked,k=key:self.optionRequested.emit(k,checked));actions.addWidget(shortcut)
             if key=='wandering' and self.movement_locked:shortcut.setEnabled(False);shortcut.setToolTip('移动已锁定，请在设置中解除锁定')
         self._navigation_widget=toolbar
+        self._navigation_palette()
         return toolbar
+    def _navigation_palette(self):
+        from shiboken6 import isValid
+        tabs=getattr(self,'_navigation_segments',None)
+        if tabs is None or not isValid(tabs):return
+        claude=self.panel_page=='claude'
+        tabs.setProperty('claudePalette',claude);tabs.update()
+        for key,button in tabs.buttons.items():
+            style=self._navigation_styles[key]
+            set_theme_style(button,style+('QToolButton:checked{color:#a84e21;}' if claude else ''))
+        controls=[]
+        toolbar=getattr(self,'_navigation_widget',None)
+        if toolbar is not None:
+            controls.extend(button for name in ('bubble_pin','bubble_move')
+                            if (button:=toolbar.findChild(QToolButton,name)) is not None)
+        close=getattr(self,'editor_close_button',None)
+        if close is not None and isValid(close):controls.append(close)
+        for button in controls:
+            if not hasattr(button,'_regular_icon'):button._regular_icon=button.icon()
+            if not hasattr(button,'_regular_style'):button._regular_style=theme_style_source(button)
+            if claude:
+                pixmap=button._regular_icon.pixmap(QSize(16,16))
+                painter=QPainter(pixmap)
+                painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceIn)
+                painter.fillRect(pixmap.rect(),QColor('#b85f30'))
+                painter.end()
+                button.setIcon(QIcon(pixmap))
+                set_theme_style(button,button._regular_style.replace('background:#f0eaf5','background:#f7ede6')
+                                .replace('background:#e0d3eb','background:#edcfbb')
+                                .replace('background:#e8dff0','background:#f3ddcd'))
+            else:
+                button.setIcon(button._regular_icon)
+                set_theme_style(button,button._regular_style)
     def _redraw_editor(self):
         self._redrawing=True
         self._last_compact_surface=None
@@ -674,14 +735,18 @@ class CompactBubble(Bubble):
             codex=action_button('external','打开 Codex',keyboard=True,hit_size=25);codex.setObjectName('open_codex');codex.clicked.connect(lambda:self.codexRequested.emit());row.addWidget(codex)
             self.editor_codex_button=codex
             close=action_button('collapse','收起到正常卡片',keyboard=True,hit_size=26);close.clicked.connect(self.collapse_to_normal);row.addWidget(close)
+            self.editor_close_button=close
             self.add(header);self.add(self.navigation());self.add(self.editor_stack)
-        self.editor_title.setText('白龙 '+({'chat':'聊天','settings':'设置','help':'使用说明'}.get(self.panel_page,'详情')))
+            self._navigation_palette()
+        self.editor_title.setText('白龙 '+({'chat':'聊天','settings':'设置','help':'使用说明','claude':'Claude Code'}.get(self.panel_page,'详情')))
+        self.editor_title.setStyleSheet('color:#a84e21;' if self.panel_page=='claude' else '')
         self.editor_codex_button.setVisible(self.panel_page=='chat')
         tabs=getattr(self,'_navigation_segments',None)
         if tabs:
             blocked=tabs.blockSignals(True);tabs.setCurrentIndex(tabs.findData(self.panel_page));tabs.blockSignals(blocked)
+            self._navigation_palette()
         for button in self.findChildren(QToolButton):
-            if button.objectName() in ('bubble_chat','bubble_settings'):
+            if button.objectName() in ('bubble_chat','bubble_settings','bubble_claude'):
                 button.setChecked(button.objectName()=='bubble_'+self.panel_page)
             elif button.objectName() in ('bubble_pin','bubble_move'):
                 button.blockSignals(True);button.setChecked(self.pinned if button.objectName()=='bubble_pin' else self.wandering);button.blockSignals(False)
@@ -826,9 +891,7 @@ class CompactBubble(Bubble):
         if self.is_minimal():return
         if self.is_island():
             if self.island is None:self.redraw();return
-            from conversation_roster import LABELS
-            selected,extra=self.roster.selection(self.status_indicator.unread)
-            self.status_indicator.session_summary='/'.join('压缩' if v.get('compacting') and v['state']!='waiting' else LABELS.get(v['state'],'待命').removesuffix('中') for v in selected)+(' +'+str(extra) if extra else '')
+            self._update_island_summary()
             self.island.refresh();return
         title=getattr(self,'_status_title',None)
         if title is None or not self.status_view.isVisible():
@@ -1190,6 +1253,23 @@ class CompactBubble(Bubble):
         if self.island:self.island.refresh()
         if (self.roster.items or self.status_indicator.unread) and not self._roster_pending:
             self._roster_pending=True;QTimer.singleShot(0,self,self._apply_roster)
+    def _update_island_summary(self):
+        from conversation_roster import ACTIVE,LABELS
+        indicator=self.status_indicator
+        active=sorted((v for v in self.roster.items.values() if v['state'] in ACTIVE),
+                      key=lambda v:(v['state']!='waiting',v['start'],v['session']))
+        now=indicator.clock()
+        recent=[indicator.completion_times.get(key) for key in indicator.unread]
+        recent=[stamp for stamp in recent if stamp is not None and 0<=now-stamp<3.]
+        if active and not recent:
+            selected=active[:2];extra=max(0,len(active)-len(selected))
+            self._completion_caption_timer.stop()
+        else:
+            selected,extra=self.roster.selection(indicator.unread)
+            if active and recent:
+                self._completion_caption_timer.start(max(1,math.ceil((3.-(now-max(recent)))*1000)))
+            else:self._completion_caption_timer.stop()
+        indicator.session_summary='/'.join('压缩' if v.get('compacting') and v['state']!='waiting' else LABELS.get(v['state'],'待命').removesuffix('中') for v in selected)+(' +'+str(extra) if extra else '')
     def _apply_roster(self):self._roster_pending=False;self.refresh_status()
     def cycle_conversations(self):self.roster.cycle();self.refresh_status()
     def _quota_reset_due(self,stamp):
@@ -1219,9 +1299,7 @@ class CompactBubble(Bubble):
         if key=='refresh':shortcut.set_busy(self.refresh_busy)
         self.status_indicator.set_island(True);self.island=StatusIsland(self.status_indicator,cluster)
         self.island.setFixedSize(island_width,circle)
-        from conversation_roster import LABELS
-        selected,extra=self.roster.selection(self.status_indicator.unread)
-        self.status_indicator.session_summary='/'.join('压缩' if v.get('compacting') and v['state']!='waiting' else LABELS.get(v['state'],'待命').removesuffix('中') for v in selected)+(' +'+str(extra) if extra else '')
+        self._update_island_summary()
         self.island.refresh()
         self.island.expand.connect(lambda:self.set_mode('auto'));row.addWidget(self.island)
         if self.show_quota:
@@ -1280,7 +1358,7 @@ class CompactBubble(Bubble):
         if self.report:self.report.follow.finish_status()
     def editor_height(self):
         if self.panel_page=='help':return min(getattr(self,'_help_height',self.expanded_height()),self.expanded_height_limit())
-        if self.panel_page in ('chat','settings'):
+        if self.panel_page in ('chat','settings','claude'):
             limit=self.expanded_height() if self.expanded_height()<440 else self.expanded_height_limit()
             baseline=getattr(self,'_status_default_height',None)
             if baseline is None:return self.expanded_height()

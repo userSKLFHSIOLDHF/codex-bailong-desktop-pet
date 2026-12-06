@@ -119,7 +119,7 @@ class SurfacePolicy(QObject):
         if pid==os.getpid():
             pet.set_focus_hidden(pet._focus_hidden or pet.editing_while_focus_hidden())
             return
-        self.foreground_codex=bundle_id==BUNDLE_ID
+        self.foreground_codex=bundle_id in (BUNDLE_ID,'com.anthropic.claudefordesktop')
         pet.set_focus_hidden(not self.foreground_codex)
 
     def eventFilter(self,obj,event):

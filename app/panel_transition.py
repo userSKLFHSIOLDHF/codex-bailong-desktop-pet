@@ -132,6 +132,11 @@ class PanelTransition(QObject):
         self.animation.setStartValue(0.);self.animation.setEndValue(1.)
         self.animation.setEasingCurve(QEasingCurve.Type.Linear)
         self.animation.valueChanged.connect(self.advance);self.animation.finished.connect(self.finish)
+        self.input_watchdog=QTimer(self);self.input_watchdog.setSingleShot(True)
+        self.input_watchdog.timeout.connect(self.complete)
+    def _arm_input_watchdog(self):
+        # A paused native animation must not leave its cover over every button.
+        if self.active:self.input_watchdog.start(self.animation.duration()+200)
     @property
     def running(self):return self.active
     def _hold_icon(self,hold):
@@ -152,6 +157,7 @@ class PanelTransition(QObject):
             raise
     def _prepare(self):
         b=self.bubble
+        self.input_watchdog.stop()
         self.release_landing()
         self._hold_icon(True)
         self.start_island=b.is_island();self.canvas_morph=False;self.same_size_fade=False;self.closing=False;self.canvas_rect=None
@@ -221,7 +227,7 @@ class PanelTransition(QObject):
                     ratio=image.devicePixelRatioF()
                     source=QRect(pixel_size(body.x(),ratio),pixel_size(body.y(),ratio),pixel_size(body.width(),ratio),pixel_size(body.height(),ratio))
                     self.cover.image=self.before.copy(source);self.cover.next_image=image.copy(source);self.cover.blend=0.
-                    order=('status','chat','settings','help')
+                    order=('status','chat','settings','claude','help')
                     if b.panel_page==self.start_page_state[0]=='status':
                         sections=('quota','tokens','reset','legend','more')
                         self.page_direction=1 if sections.index(b.detail_tab)>sections.index(self.start_page_state[-1]) else -1
@@ -241,7 +247,7 @@ class PanelTransition(QObject):
                     from settings_controls import motion_enabled
                     if not motion_enabled():
                         self.cover.blend=1.;self._end_preparation();self.finish();return
-                    play_animation(self.animation);self._end_preparation();b.content.repaint();self.cover.repaint();return
+                    play_animation(self.animation);self._arm_input_watchdog();self._end_preparation();b.content.repaint();self.cover.repaint();return
             b.setFixedSize(target.size());b.move(target.topLeft());b.content.setVisible(b.isVisible());self.cover.hide()
             self.cover.image=None;self.cover.next_image=None;self.cover.blend=0.
             if b.report:b.report.follow.finish(target)
@@ -298,6 +304,7 @@ class PanelTransition(QObject):
         self.cover.repaint()
         if native_canvas:self.landing.prepare(target)
         play_animation(self.animation)
+        self._arm_input_watchdog()
     def dismiss(self):
         b=self.bubble
         if self.running or not b.isVisible():return
@@ -312,7 +319,7 @@ class PanelTransition(QObject):
         if sys.platform=='darwin':from mac_native import refresh;refresh(b) # Qt recomputes the window level on flag changes
         if b.report:b.report.dismiss()
         self._end_preparation()
-        self.animation.setDuration(DISMISS_MS);self.animation.setEasingCurve(QEasingCurve.Type.Linear);self.cover.repaint();play_animation(self.animation)
+        self.animation.setDuration(DISMISS_MS);self.animation.setEasingCurve(QEasingCurve.Type.Linear);self.cover.repaint();play_animation(self.animation);self._arm_input_watchdog()
     def advance(self,value):
         if self.target_rect is None:return
         self.raw_progress=float(value)
@@ -351,6 +358,7 @@ class PanelTransition(QObject):
             p.drawPixmap(round(x),round(y),image)
         p.setClipping(False);p.setOpacity(normal);p.setPen(QPen(QColor(theme_color('#e0d9e6')),1));p.setBrush(Qt.BrushStyle.NoBrush);p.drawRoundedRect(rect.adjusted(.5,.5,-.5,-.5),radius,radius)
     def finish(self):
+        self.input_watchdog.stop()
         b=self.bubble;closing=self.closing;same_size_fade=self.same_size_fade;self.closing=False
         guarded=bool(not closing and (self.shrinking or QApplication.platformName()=='windows') and b.isVisible() and self.morph and self.morph.end.frame is not None)
         if guarded:
@@ -392,6 +400,16 @@ class PanelTransition(QObject):
         else:b.repaint()
         if b.report:b.report.follow.finish(self.target_rect)
         self.active=False;self.before=None;self.old_surface=None;self.morph=None;self.same_size_fade=False;self.start_page_state=None;self.cover.image=None;self.cover.next_image=None;self.cover.blend=0.;self.start_rect=self.target_rect=None;self.canvas_rect=None
+        if not closing and b.isVisible():
+            # Native geometry changes can leave a Cocoa card behind its pet or
+            # retaining stale hit testing until the pet is dragged.
+            b._editing_flags(b.panel_page!='status')
+            if sys.platform=='darwin':
+                from mac_native import sync_input
+                sync_input(b)
+            owner=b.owner_pet()
+            policy=getattr(owner,'surface_policy',None)
+            if policy is not None:policy.stack_roots()
         if guarded:self.landing_timer.start()
         else:self._hold_icon(False);self.start_reveals()
         deferred=self.deferred;self.deferred=False
@@ -421,7 +439,10 @@ class PanelTransition(QObject):
         callback=self.post_handoff;self.post_handoff=None
         if callback and self.bubble.isVisible():QTimer.singleShot(0,self.bubble,callback)
     def complete(self):
-        if self.running:self.animation.setCurrentTime(self.animation.duration())
+        if not self.running:return
+        self.animation.setCurrentTime(self.animation.duration())
+        if self.active:self.animation.stop()
+        if self.active:self.finish()
     def translate(self,delta):
         """An attached drag moves the whole prepared canvas, never relayouts."""
         if not self.running or delta.isNull():return
@@ -445,6 +466,7 @@ class PanelTransition(QObject):
             self.bubble.setWindowOpacity(opacity);self.bubble.repaint();present_barrier()
             self.landing.release()
     def cancel(self):
+        self.input_watchdog.stop()
         if self.bubble.report:self.bubble.report.follow.cancel()
         self.landing_timer.stop();self.landing.release()
         self.animation.stop();self.deferred=False;self.status_deferred=False;self.preparing=False
