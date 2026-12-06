@@ -1,3 +1,9 @@
+# Claude Code 联动候选（2026-12-06）
+
+分支 `codex/claude-code-monitor` 在 Mac 版增加 Claude Code 本地会话状态、完成提醒、近 7 天 Token 图表和 5 小时/7 天额度视图。会话读取器只取 JSONL 结构与用量字段；额度桥接保留原状态栏命令，配置说明见 [MACOS.md](docs/MACOS.md)。Codex 监控仍独立运行。Mac 前台限定模式同时认可 Claude 桌面端。额度需要 Claude Code 状态栏在 API 响应后提供字段；当前本机尚无实时额度样本，不能把桥接模拟测试写成真实额度验收。
+
+本机 macOS 26.1 无法运行原公开包内置的 macOS 27 Python（缺少 `_dup3`）；本候选使用本机 Homebrew Python 3.12.10 构建，Python 框架最低系统版本为 macOS 13。构建图标改由 Pillow 直接生成 ICNS，避开 `iconutil` 对原图标集的 Invalid Iconset 错误。发布前仍需用最终源码重建、验收并核对安装包。
+
 # macOS 1.8.0 社区预发布（2026-11-18）
 
 分支 `codex/macos-1.8.0` 已通过 PR #4 合入 fork main。[1.8.0-mac.1](https://github.com/Kki1ds/codex-bailong-desktop-pet/releases/tag/v1.8.0-mac.1) 指向 `5f8b2bc`，DMG 和校验文件已匿名下载核验。合并源码、签名镜像和验证结果见 [1.8.0-mac.1 验收记录](docs/releases/v1.8.0-mac.1.md)。

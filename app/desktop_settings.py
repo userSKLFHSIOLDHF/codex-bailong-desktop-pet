@@ -227,7 +227,7 @@ class SettingsDialog(QDialog):
         layer=self.presentation_segments([('顶层','top'),('正常','normal'),('底层','bottom')])
         advanced.addRow('显示层级',layer);self.fields['window_layer']=layer;self.field_tabs['window_layer']=0;self.field_titles['window_layer']='显示层级'
         layer.currentIndexChanged.connect(lambda:self.edited('window_layer'))
-        for key,title in [('codex_focus_only','仅在 Codex 前台时显示'),('mouse_through','鼠标穿透（可从托盘恢复）')]:
+        for key,title in [('codex_focus_only','仅在 Codex 或 Claude 前台时显示' if MACOS else '仅在 Codex 前台时显示'),('mouse_through','鼠标穿透（可从托盘恢复）')]:
             self.check(advanced,key,title)
         self.fullscreen_mode=self.presentation_segments([('关闭','off'),('开启','game_video')] if MACOS else [('关闭','off'),('仅视频','video'),('游戏和视频','game_video')])
         advanced.addRow('全屏应用时让位' if MACOS else '全屏时让位',self.fullscreen_mode);self.fields['fullscreen_yield_mode']=self.fullscreen_mode;self.field_tabs['fullscreen_yield_mode']=0;self.field_titles['fullscreen_yield_mode']='全屏应用时让位' if MACOS else '全屏时让位'

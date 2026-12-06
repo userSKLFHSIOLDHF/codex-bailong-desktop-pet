@@ -2,6 +2,12 @@
 
 给接手维护 macOS 社区版的人（或 Claude）。用户手册见 [MACOS.md](MACOS.md)；上游遗留的 HANDOFF.md / AGENTS.md 针对 Windows 版，不适用于 macOS 发布。
 
+## Claude Code 候选与 macOS 26 打包
+
+- Claude Code 会话从本地 JSONL 增量读取，额度来自可选状态栏桥接；不要读取或持久化提示词、回复正文、工具参数、登录凭据。额度字段可能缺失，界面需显示更新时刻和过期状态。
+- macOS 26.1 无法加载用 macOS 27 构建的 Python.framework，直接运行时缺少 `_dup3`。构建后用 `otool -l` 核对内置 Python 的最低系统版本，并在目标系统运行冻结包短启动检查。`codesign --verify` 和 DMG 摘要本身不能证明运行时兼容。
+- 原 `iconutil` 图标集在本机返回 Invalid Iconset；现在由 Pillow 直接生成 ICNS。检查图标尺寸和冻结包签名，构建仍写新目录，不清理旧产物。
+
 ## 1.8.0 同步（2026-11-18）
 
 - 1.8.0-mac.1 合并上游 main `752f0893`，对应发布标签 v1.8.0（`cb130091`）。fork PR #4 已合入，预发布标签指向 `5f8b2bc`。两份附件已匿名下载核验，见 [验收记录](releases/v1.8.0-mac.1.md)。

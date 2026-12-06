@@ -62,6 +62,8 @@ class UpgradeTests(unittest.TestCase):
             policy.poll_focus();self.assertFalse(pet.bubble.isVisible())
             frontmost=(234,'com.openai.codex')
             policy.poll_focus();self.assertTrue(pet.bubble.isVisible())
+            frontmost=(235,'com.anthropic.claudefordesktop')
+            policy.poll_focus();self.assertTrue(pet.bubble.isVisible())
             frontmost=None
             policy.poll_focus();self.assertTrue(pet.bubble.isVisible())
             pet.set_fullscreen_yield(True)
@@ -78,6 +80,17 @@ class UpgradeTests(unittest.TestCase):
         s.build_page(5)
         from PySide6.QtWidgets import QPushButton
         self.assertNotIn('程序位置与安装管理',[b.text() for b in s.findChildren(QPushButton)])
+    def test_claude_completion_keeps_codex_task_active(self):
+        codex='11111111-1111-1111-1111-111111111111'
+        claude='22222222-2222-2222-2222-222222222222'
+        with patch.object(self.pet,'say'),patch.object(self.pet,'notify'),patch.object(self.pet,'complete_animation'):
+            self.pet.on_activity(dict(kind='status',session=codex,turn='codex-turn',state='working',active=1,waiting=0,title='Codex task'))
+            self.pet.on_activity(dict(kind='status',source='claude',session=claude,turn='claude-turn',state='thinking',title='Claude task'))
+            self.assertEqual(self.pet.bubble.status_indicator.active,2)
+            self.assertEqual(self.pet.bubble.roster.items[claude]['source'],'claude')
+            self.pet.on_activity(dict(kind='complete',source='claude',session=claude,turn='claude-turn',title='Claude task'))
+            self.assertEqual(self.pet.bubble.status_indicator.active,1)
+            self.assertEqual(self.pet.bubble.roster.items[codex]['state'],'working')
     def test_native_menu_bar_tooltip_and_no_hover_polling(self):
         self.pet.quota_windows=[dict(name='5小时',remaining=64,resetsAt=None)]
         self.pet._refresh_tray_icon()

@@ -33,7 +33,7 @@ class ConversationRoster:
         state='complete' if event.get('kind')=='complete' else event.get('state','idle')
         start=old.get('start',self.serial) if old.get('state') in ACTIVE else self.serial
         detail=event.get('display') or {'thinking':'正在思考','working':'正在处理任务','responding':'正在整理回复','waiting':'等待你的操作','complete':'任务已完成','interrupted':'任务已中断'}.get(state,'等待新任务')
-        self.items[sid]=dict(session=sid,state=state,compacting=bool(event.get('compacting')),waiting_reason=event.get('waiting_reason','') if state=='waiting' else '',title=self.names.get(sid) or event.get('conversation_name') or event.get('title') or old.get('title') or '会话 '+sid[-4:],text=detail,turn=event.get('turn',''),start=start,updated=self.serial)
+        self.items[sid]=dict(session=sid,source=event.get('source',old.get('source','codex')),state=state,compacting=bool(event.get('compacting')),waiting_reason=event.get('waiting_reason','') if state=='waiting' else '',title=self.names.get(sid) or event.get('conversation_name') or event.get('title') or old.get('title') or '会话 '+sid[-4:],text=detail,turn=event.get('turn',''),start=start,updated=self.serial)
         if state in ('thinking','working','responding') and not event.get('compacting'):
             now=time.monotonic() if now is None else now
             if event.get('short_status'):
