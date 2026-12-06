@@ -1,8 +1,10 @@
 import json
+import os
 import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from claude_code_monitor import ClaudeCodeMonitor
 
@@ -73,6 +75,22 @@ class ClaudeCodeMonitorTests(unittest.TestCase):
             with path.open('a') as stream:
                 stream.write(json.dumps({'type':'assistant','message':{'stop_reason':'end_turn'}}) + '\n')
             self.assertEqual(monitor.poll(), [])
+
+    def test_quiet_existing_task_requires_matching_claude_code_process(self):
+        with tempfile.TemporaryDirectory() as temp:
+            project = Path(temp) / 'project'
+            project.mkdir()
+            path = project / '44444444-4444-4444-4444-444444444444.jsonl'
+            path.write_text(json.dumps({'type':'user','uuid':'turn-4','cwd':'/work/project',
+                                        'message':{'content':'private prompt'}}) + '\n')
+            old = time.time() - 600
+            os.utime(path,(old,old))
+            with patch.object(ClaudeCodeMonitor,'_live_workdirs',return_value=set()):
+                self.assertEqual(ClaudeCodeMonitor(temp).poll(),[])
+            with patch.object(ClaudeCodeMonitor,'_live_workdirs',return_value={'/work/project'}):
+                events = ClaudeCodeMonitor(temp).poll()
+            self.assertEqual([(e['kind'],e['state']) for e in events],[('status','thinking')])
+            self.assertNotIn('private',repr(events))
 
 
 if __name__ == '__main__':

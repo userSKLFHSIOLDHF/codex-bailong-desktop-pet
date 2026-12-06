@@ -1,5 +1,7 @@
 # Claude Code 联动候选（2026-12-06）
 
+后续界面调整：Claude 用量已放入桌宠展开面板第四个「Claude」页签，原菜单入口打开同一页；布局沿用状态页的卡片、图表和详情层级，额度强调色为橙色。新增切页及余额显示回归，需用最终源码重新构建并本机验证。Codex 任务行的「运行了命令」为已完成动作摘要，「执行中」表示会话本轮仍活动，不能据此断定该命令卡住。
+
 分支 `codex/claude-code-monitor` 在 Mac 版增加 Claude Code 本地会话状态、完成提醒、近 7 天 Token 图表和 5 小时/7 天额度视图。会话读取器只取 JSONL 结构与用量字段；额度桥接保留原状态栏命令，配置说明见 [MACOS.md](docs/MACOS.md)。Codex 监控仍独立运行。Mac 前台限定模式同时认可 Claude 桌面端。额度需要 Claude Code 状态栏在 API 响应后提供字段；当前本机尚无实时额度样本，不能把桥接模拟测试写成真实额度验收。
 
 本机 macOS 26.1 无法运行原公开包内置的 macOS 27 Python（缺少 `_dup3`）；本候选使用本机 Homebrew Python 3.12.10 构建，Python 框架最低系统版本为 macOS 13。构建图标改由 Pillow 直接生成 ICNS，避开 `iconutil` 对原图标集的 Invalid Iconset 错误。发布前仍需用最终源码重建、验收并核对安装包。

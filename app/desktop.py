@@ -97,6 +97,7 @@ class DesktopPet(EnhancedPet):
         self.bubble.quotaCompareRequested.connect(self.open_quota_comparison)
         self.bubble.settingsRequested.connect(self.open_settings)
         self.bubble.chatRequested.connect(self.open_chat)
+        self.bubble.claudeRequested.connect(self.open_claude_usage)
         self.bubble.shortcutRequested.connect(self.open_shortcut)
         self.bubble.codexRequested.connect(self.open_assistant)
         self.bubble.conversationRequested.connect(self.open_conversation)
@@ -1188,7 +1189,8 @@ class DesktopPet(EnhancedPet):
             self.bubble.raise_();self.bubble.activateWindow()
             if self.bubble.windowHandle():self.bubble.windowHandle().requestActivate()
             QApplication.setActiveWindow(self.bubble)
-            self.bubble.show_page('settings' if panel is self.settings_dialog else 'chat',panel)
+            key='settings' if panel is self.settings_dialog else 'claude' if panel is self.claude_window else 'chat'
+            self.bubble.show_page(key,panel)
             if panel is self.chat_window and panel.pages.currentWidget() is panel.chat_body:panel.input.setFocus()
             elif panel is self.settings_dialog:panel.tabs.tabBar().setFocus()
             self._focus_editor_override=False
@@ -1274,7 +1276,7 @@ class DesktopPet(EnhancedPet):
     def open_claude_usage(self):
         if self.claude_window is None:
             from claude_usage_window import ClaudeUsageWindow
-            self.claude_window=ClaudeUsageWindow(self)
+            self.claude_window=ClaudeUsageWindow(self.bubble)
         self.claude_window.set_usage(self.claude_usage_snapshot)
         self.claude_window.set_quota(self.claude_limits_snapshot)
         self.show_panel(self.claude_window)

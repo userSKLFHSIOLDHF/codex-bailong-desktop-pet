@@ -448,6 +448,7 @@ class CompactBubble(Bubble):
     chatRequested=Signal()
     shortcutRequested=Signal()
     codexRequested=Signal()
+    claudeRequested=Signal()
     conversationRequested=Signal(str)
     optionRequested=Signal(str,bool)
     modeChanged=Signal(str)
@@ -570,6 +571,7 @@ class CompactBubble(Bubble):
         if self.size_transition.running:self._pending_navigation=('status',expanded);self._pending_mode=None;return
         self.size_transition.begin()
         self.panel_page='status';self.expanded=expanded;self._editor_origin=None;self._editor_positioned=False
+        self._navigation_palette()
         self._editing_flags(False);self.redraw();self.size_transition.commit()
     def return_to_status(self):
         if self.size_transition.running:self._pending_navigation=('return',None);self._pending_mode=None;return
@@ -577,6 +579,7 @@ class CompactBubble(Bubble):
         origin=self._editor_origin or dict(expanded=False,bubble_mode=self.bubble_mode,auto_compact=self.auto_compact,
                                            minimal_normal_open=self._minimal_normal_open)
         self.size_transition.begin();self.panel_page='status';self.expanded=origin['expanded']
+        self._navigation_palette()
         self.bubble_mode=origin['bubble_mode'];self.auto_compact=origin['auto_compact']
         self._minimal_normal_open=origin.get('minimal_normal_open',False)
         self._editor_origin=None;self._editor_positioned=False;self._manual_grace_until=time.monotonic()+15
@@ -601,7 +604,7 @@ class CompactBubble(Bubble):
         entering=self.panel_page=='status'
         if entering:self._editor_origin=dict(expanded=self.expanded,bubble_mode=self.bubble_mode,
                                              auto_compact=self.auto_compact,minimal_normal_open=self._minimal_normal_open)
-        if entering and key in ('chat','settings','help') and not self.expanded:
+        if entering and key in ('chat','settings','help','claude') and not self.expanded:
             # Measure the real default status layout behind the transition,
             # including current task rows and screen constraints.
             self.expanded=True;self.redraw()
@@ -633,6 +636,7 @@ class CompactBubble(Bubble):
         if self._navigation_widget is not None:
             toolbar=self._navigation_widget;tabs=self._navigation_segments
             blocked=tabs.blockSignals(True);tabs.setCurrentIndex(tabs.findData(self.panel_page),False);tabs.blockSignals(blocked)
+            self._navigation_palette()
             for kind,value in (('pin',self.pinned),('move',self.wandering)):
                 button=toolbar.findChild(QToolButton,'bubble_'+kind)
                 blocked=button.blockSignals(True);button.setChecked(value);button.blockSignals(blocked)
@@ -644,15 +648,18 @@ class CompactBubble(Bubble):
         from settings_controls import SlidingSegments
         toolbar=QWidget();toolbar.setObjectName('detail_shortcuts');toolbar.setFixedHeight(47)
         actions=QHBoxLayout(toolbar);actions.setContentsMargins(0,3,0,10);actions.setSpacing(5)
-        tabs=SlidingSegments([('状态','status'),('聊天','chat'),('设置','settings')],compact=True)
+        tabs=SlidingSegments([('状态','status'),('聊天','chat'),('设置','settings'),('Claude','claude')],compact=True)
         tabs.setFixedHeight(28);tabs.setProperty('largeCardPalette',True);tabs.layout().setSpacing(2)
         tabs.setObjectName('main_navigation');tabs.setCurrentIndex(tabs.findData(self.panel_page),False)
         for key,b in tabs.buttons.items():
             b.setObjectName('bubble_'+('details' if key=='status' else key))
             set_theme_style(b,theme_style_source(b).replace('QToolButton:checked{color:#393343;}',f'QToolButton:checked{{color:{PRIMARY};}}'))
+        self._navigation_styles={key:theme_style_source(button) for key,button in tabs.buttons.items()}
         tabs.currentIndexChanged.connect(lambda index:self.return_to_status() if tabs.currentData()=='status' else
-            self.chatRequested.emit() if tabs.currentData()=='chat' else self.settingsRequested.emit())
+            self.chatRequested.emit() if tabs.currentData()=='chat' else
+            self.settingsRequested.emit() if tabs.currentData()=='settings' else self.claudeRequested.emit())
         actions.addWidget(tabs,1);self._navigation_segments=tabs
+        self._navigation_palette()
         for kind,text,tip,key,value in [('pin','置顶','切换始终置顶','on_top',self.pinned),('move','移动','切换桌面自由移动','wandering',self.wandering)]:
             shortcut=action_button(kind,tip,keyboard=self.panel_page!='status',hit_size=25);shortcut.setCheckable(True);shortcut.setChecked(value)
             shortcut.setAccessibleName(text);shortcut.setProperty('headerActionHint','置顶' if key=='on_top' else '移动')
@@ -660,6 +667,14 @@ class CompactBubble(Bubble):
             if key=='wandering' and self.movement_locked:shortcut.setEnabled(False);shortcut.setToolTip('移动已锁定，请在设置中解除锁定')
         self._navigation_widget=toolbar
         return toolbar
+    def _navigation_palette(self):
+        tabs=getattr(self,'_navigation_segments',None)
+        if tabs is None:return
+        claude=self.panel_page=='claude'
+        tabs.setProperty('claudePalette',claude);tabs.update()
+        for key,button in tabs.buttons.items():
+            style=self._navigation_styles[key]
+            set_theme_style(button,style+('QToolButton:checked{color:#a84e21;}' if claude else ''))
     def _redraw_editor(self):
         self._redrawing=True
         self._last_compact_surface=None
@@ -675,13 +690,15 @@ class CompactBubble(Bubble):
             self.editor_codex_button=codex
             close=action_button('collapse','收起到正常卡片',keyboard=True,hit_size=26);close.clicked.connect(self.collapse_to_normal);row.addWidget(close)
             self.add(header);self.add(self.navigation());self.add(self.editor_stack)
-        self.editor_title.setText('白龙 '+({'chat':'聊天','settings':'设置','help':'使用说明'}.get(self.panel_page,'详情')))
+        self.editor_title.setText('白龙 '+({'chat':'聊天','settings':'设置','help':'使用说明','claude':'Claude Code'}.get(self.panel_page,'详情')))
+        self.editor_title.setStyleSheet('color:#a84e21;' if self.panel_page=='claude' else '')
         self.editor_codex_button.setVisible(self.panel_page=='chat')
         tabs=getattr(self,'_navigation_segments',None)
         if tabs:
             blocked=tabs.blockSignals(True);tabs.setCurrentIndex(tabs.findData(self.panel_page));tabs.blockSignals(blocked)
+            self._navigation_palette()
         for button in self.findChildren(QToolButton):
-            if button.objectName() in ('bubble_chat','bubble_settings'):
+            if button.objectName() in ('bubble_chat','bubble_settings','bubble_claude'):
                 button.setChecked(button.objectName()=='bubble_'+self.panel_page)
             elif button.objectName() in ('bubble_pin','bubble_move'):
                 button.blockSignals(True);button.setChecked(self.pinned if button.objectName()=='bubble_pin' else self.wandering);button.blockSignals(False)
@@ -1280,7 +1297,7 @@ class CompactBubble(Bubble):
         if self.report:self.report.follow.finish_status()
     def editor_height(self):
         if self.panel_page=='help':return min(getattr(self,'_help_height',self.expanded_height()),self.expanded_height_limit())
-        if self.panel_page in ('chat','settings'):
+        if self.panel_page in ('chat','settings','claude'):
             limit=self.expanded_height() if self.expanded_height()<440 else self.expanded_height_limit()
             baseline=getattr(self,'_status_default_height',None)
             if baseline is None:return self.expanded_height()

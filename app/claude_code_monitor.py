@@ -19,6 +19,7 @@ class ClaudeCodeMonitor:
         self.clock = clock
         self.files = {}
         self.last_discovery = 0
+        self.live_workdirs = set()
         try:self.event_offset = self.events_path.stat().st_size if self.events_path else 0
         except OSError:self.event_offset = 0
         self.event_pending = b''
@@ -28,6 +29,7 @@ class ClaudeCodeMonitor:
         if now - self.last_discovery < 10:
             return []
         self.last_discovery = now
+        self.live_workdirs = self._live_workdirs()
         candidates = []
         try:
             projects = list(self.root.iterdir())
@@ -43,14 +45,14 @@ class ClaudeCodeMonitor:
                         stat = path.stat()
                     except OSError:
                         continue
-                    if not path.is_symlink() and stat.st_mtime >= now - 3600 and path.stem:
+                    if not path.is_symlink() and stat.st_mtime >= now - 7200 and path.stem:
                         candidates.append((stat.st_mtime, path))
             except OSError:
                 continue
         selected = {path for _, path in sorted(candidates, reverse=True)[:16]}
         for path in selected:
             self.files.setdefault(path, dict(offset=0, pending=b'', turn='', state='idle',
-                                             title='Claude 会话 ' + path.stem[:8], initialized=False))
+                                             title='Claude 会话 ' + path.stem[:8], cwd='', initialized=False))
         expired=[]
         for path in list(self.files):
             if path not in selected:
@@ -59,6 +61,26 @@ class ClaudeCodeMonitor:
                     expired.append(self._event(path,state,'status',state='interrupted',
                                                display='Claude 状态暂不可用'))
         return expired
+
+    @staticmethod
+    def _live_workdirs():
+        """Claude Code's process is evidence for a quiet, already-running task."""
+        try:import psutil
+        except ImportError:return set()
+        workdirs = set()
+        try:
+            processes = psutil.process_iter(['exe','cwd'])
+            for process in processes:
+                try:
+                    exe = (process.info.get('exe') or '').lower()
+                    cwd = process.info.get('cwd')
+                    if cwd and ('/claude-code/' in exe or exe.endswith('/bin/claude')):
+                        workdirs.add(cwd)
+                except (psutil.Error, OSError):
+                    continue
+        except (psutil.Error, OSError):
+            return set()
+        return workdirs
 
     @staticmethod
     def _is_prompt(record):
@@ -78,6 +100,7 @@ class ClaudeCodeMonitor:
             return []
         cwd = record.get('cwd')
         if isinstance(cwd, str) and Path(cwd).name:
+            state['cwd'] = cwd
             state['title'] = 'Claude · ' + Path(cwd).name[:60]
         kind = record.get('type')
         if self._is_prompt(record):
@@ -147,7 +170,8 @@ class ClaudeCodeMonitor:
                     events.extend(self._consume(path, state, record, historical))
             if historical and state['offset'] >= stat.st_size:
                 state['initialized'] = True
-                if state['state'] in ACTIVE and stat.st_mtime >= self.clock() - 120:
+                live = state.get('cwd') in self.live_workdirs
+                if state['state'] in ACTIVE and (stat.st_mtime >= self.clock() - 120 or live):
                     events.append(self._event(path, state, 'status', state=state['state'],
                                               display='Claude 正在处理任务', historical_snapshot=True))
         events.extend(self._read_hook_events())

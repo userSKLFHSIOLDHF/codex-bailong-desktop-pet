@@ -91,6 +91,14 @@ class UpgradeTests(unittest.TestCase):
             self.pet.on_activity(dict(kind='complete',source='claude',session=claude,turn='claude-turn',title='Claude task'))
             self.assertEqual(self.pet.bubble.status_indicator.active,1)
             self.assertEqual(self.pet.bubble.roster.items[codex]['state'],'working')
+    def test_claude_usage_opens_inside_panel(self):
+        self.pet.open_claude_usage()
+        self.pet.bubble.size_transition.complete()
+        APP.processEvents()
+        self.assertEqual(self.pet.bubble.panel_page,'claude')
+        self.assertIs(self.pet.bubble.editor_stack.currentWidget(),self.pet.claude_window)
+        self.assertFalse(self.pet.claude_window.isWindow())
+        self.assertEqual(self.pet.bubble._navigation_segments.currentData(),'claude')
     def test_native_menu_bar_tooltip_and_no_hover_polling(self):
         self.pet.quota_windows=[dict(name='5小时',remaining=64,resetsAt=None)]
         self.pet._refresh_tray_icon()
