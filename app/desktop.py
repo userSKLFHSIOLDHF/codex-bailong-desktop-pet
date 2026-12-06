@@ -741,7 +741,7 @@ class DesktopPet(EnhancedPet):
             finally:self._priority=0
             self.notify(label+' 任务已完成',title)
             if source=='codex':self._completion_quota_refresh.request()
-            if source=='claude':self.bubble.status_indicator.observe(aggregate)
+            self.bubble.status_indicator.observe(aggregate)
             self.complete_animation(event)
         else:
             if event.get('kind')=='status':

@@ -400,6 +400,16 @@ class PanelTransition(QObject):
         else:b.repaint()
         if b.report:b.report.follow.finish(self.target_rect)
         self.active=False;self.before=None;self.old_surface=None;self.morph=None;self.same_size_fade=False;self.start_page_state=None;self.cover.image=None;self.cover.next_image=None;self.cover.blend=0.;self.start_rect=self.target_rect=None;self.canvas_rect=None
+        if not closing and b.isVisible():
+            # Native geometry changes can leave a Cocoa card behind its pet or
+            # retaining stale hit testing until the pet is dragged.
+            b._editing_flags(b.panel_page!='status')
+            if sys.platform=='darwin':
+                from mac_native import sync_input
+                sync_input(b)
+            owner=b.owner_pet()
+            policy=getattr(owner,'surface_policy',None)
+            if policy is not None:policy.stack_roots()
         if guarded:self.landing_timer.start()
         else:self._hold_icon(False);self.start_reveals()
         deferred=self.deferred;self.deferred=False

@@ -4,6 +4,9 @@
 
 ## Claude Code 候选与 macOS 26 打包
 
+- 缓存的导航栏可能在编辑标题被删除后仍持有旧 `QToolButton` 的 Python 引用。返回状态页前清空编辑按钮引用，调色前用 `shiboken6.isValid` 核控件；失败的页面形变要恢复原页、原尺寸和输入。原生验收应使用鼠标坐标点击页签；辅助功能 `AXPress` 在此处只会短暂改变勾选态，不能证明已触发 Qt 的 `clicked` 信号。
+- Cocoa 在卡片原生尺寸交接后应重新同步 `setIgnoresMouseEvents` 与桌宠/卡片层叠；否则拖动桌宠后的恢复会掩盖首次切换遗留的命中问题。胶囊文案需独立于主卡片的未读提醒排序：运行任务优先，刚完成的提醒短暂显示后自动恢复。
+
 - Claude Code 会话从本地 JSONL 增量读取，额度来自可选状态栏桥接；不要读取或持久化提示词、回复正文、工具参数、登录凭据。额度字段可能缺失，界面需显示更新时刻和过期状态。
 - macOS 26.1 无法加载用 macOS 27 构建的 Python.framework，直接运行时缺少 `_dup3`。构建后用 `otool -l` 核对内置 Python 的最低系统版本，并在目标系统运行冻结包短启动检查。`codesign --verify` 和 DMG 摘要本身不能证明运行时兼容。
 - 原 `iconutil` 图标集在本机返回 Invalid Iconset；现在由 Pillow 直接生成 ICNS。检查图标尺寸和冻结包签名，构建仍写新目录，不清理旧产物。

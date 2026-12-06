@@ -235,6 +235,16 @@ def full_screen_displays(own_pid):
     return found
 
 _concealed=weakref.WeakSet()
+def sync_input(widget):
+    """Restore Cocoa hit testing after a card's native resize or transition."""
+    if not cocoa() or not widget.isVisible():return
+    try:
+        window=ns_window(widget)
+        if not window:return
+        handle=widget.windowHandle();flags=handle.flags() if handle else widget.windowFlags()
+        ignored=widget in _concealed or bool(flags&Qt.WindowType.WindowTransparentForInput)
+        _send(window,'setIgnoresMouseEvents:',None,(ctypes.c_bool,),ignored)
+    except (OSError,AttributeError,ValueError):pass
 def _conceal(widget,hidden):
     window=ns_window(widget)
     if not window:return
