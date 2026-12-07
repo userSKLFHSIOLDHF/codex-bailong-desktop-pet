@@ -205,9 +205,11 @@ class ActivityThread(QThread):
                 self.claude_usage_reader.start()
             if time.monotonic()-self.last_claude_limit_scan>=15:
                 self.last_claude_limit_scan=time.monotonic()
-                from claude_usage import read_limits
+                from claude_usage import read_limits, read_status_health
                 try:limits=read_limits(STATE_DIR/'claude-limits.json')
                 except (OSError,ValueError,TypeError):limits={}
+                health=read_status_health(STATE_DIR/'claude-status-health.json')
+                limits['health']=health
                 if limits!=self.last_claude_limits:
                     self.last_claude_limits=limits;self.event.emit(dict(kind='claude_quota',snapshot=limits))
             self.stop.wait(1)

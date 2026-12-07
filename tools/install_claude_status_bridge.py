@@ -23,6 +23,7 @@ def install(settings_path=None, data_dir=None):
     event_bridge = data / 'claude_event_bridge.py'
     original = data / 'claude-status-original.json'
     output = data / 'claude-limits.json'
+    health = data / 'claude-status-health.json'
     shutil.copyfile(Path(__file__).with_name('claude_status_bridge.py'), bridge)
     shutil.copyfile(Path(__file__).with_name('claude_event_bridge.py'), event_bridge)
     backup = settings.with_name('settings.json.bailong-backup')
@@ -33,8 +34,13 @@ def install(settings_path=None, data_dir=None):
         original.write_text(json.dumps({'command': current.get('command', '')}), encoding='utf-8')
         os.chmod(original, 0o600)
         command = ' '.join(shlex.quote(value) for value in
-                           ('/usr/bin/python3', str(bridge), '--output', str(output), '--original', str(original)))
+                           ('/usr/bin/python3', str(bridge), '--output', str(output),
+                            '--original', str(original), '--health', str(health)))
         config['statusLine'] = dict(current, type='command', command=command)
+        changed = True
+    elif '--health' not in str(current.get('command', '')):
+        config['statusLine'] = dict(current, command=current['command'] +
+                                    ' --health ' + shlex.quote(str(health)))
         changed = True
     hooks = config.setdefault('hooks', {})
     if not isinstance(hooks, dict):

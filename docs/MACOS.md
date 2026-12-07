@@ -27,6 +27,8 @@
 /usr/bin/python3 tools/install_claude_status_bridge.py
 ```
 
+额度为空时，终端运行 `claude auth status` 检查登录；未登录请在 Claude Code 中运行 `/login`，然后发送一条消息。Claude 桌面端的登录不能证明终端 Claude Code 已登录。桥接会额外保存调用时间和额度字段是否存在，界面据此区分未收到状态栏数据、缺少额度字段和过期数据；不保存状态栏完整内容。升级桥接后需让终端 Claude Code 重新加载设置。Token 图表独立读取本地记录，不要求当前登录。
+
 安装脚本保留原有状态栏命令、Hooks 和其他 Claude 设置，把原命令备份到白龙数据目录，并在 `~/.claude/settings.json.bailong-backup` 保留设置备份。Hook 只追加「等待授权」和「任务完成」两类事件的会话 ID；额度桥接只保存百分比和重置时间，原状态栏输出照常显示。Claude Code 首次 API 响应前，或当前界面未运行状态栏命令时，额度可能暂缺或过期。该入口不会读取 Claude 登录凭据。
 
 ## 维护范围

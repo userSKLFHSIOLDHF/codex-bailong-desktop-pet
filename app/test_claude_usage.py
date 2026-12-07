@@ -4,7 +4,7 @@ import unittest
 from datetime import datetime
 from pathlib import Path
 
-from claude_usage import ClaudeUsageIndex, read_limits
+from claude_usage import ClaudeUsageIndex, read_limits, read_status_health
 
 
 class ClaudeUsageTests(unittest.TestCase):
@@ -40,6 +40,14 @@ class ClaudeUsageTests(unittest.TestCase):
             result = read_limits(path)
             self.assertEqual(result['windows']['five_hour']['used_percentage'], 35)
             self.assertNotIn('seven_day', result['windows'])
+
+    def test_reads_only_status_health_metadata(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / 'health.json'
+            path.write_text(json.dumps({'observed_at': 100, 'has_rate_limits': False,
+                                        'session_id': 'private'}))
+            self.assertEqual(read_status_health(path),
+                             {'observed_at': 100, 'has_rate_limits': False})
 
 
 if __name__ == '__main__':

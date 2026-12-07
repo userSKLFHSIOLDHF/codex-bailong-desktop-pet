@@ -37,6 +37,17 @@ def read_limits(path):
     return {'observed_at': observed, 'windows': windows} if windows else {}
 
 
+def read_status_health(path):
+    try:
+        raw = json.loads(Path(path).read_text(encoding='utf-8'))
+        observed = float(raw['observed_at'])
+        if observed <= 0 or not isinstance(raw.get('has_rate_limits'), bool):
+            return {}
+        return {'observed_at': observed, 'has_rate_limits': raw['has_rate_limits']}
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+        return {}
+
+
 class ClaudeUsageIndex:
     def __init__(self, root, database):
         self.root = Path(root)

@@ -41,6 +41,9 @@ class ClaudeUsageUiTests(unittest.TestCase):
             shown=' '.join(page.task_rows.itemAt(i).widget().text() for i in range(page.task_rows.count()))
             self.assertIn('Claude report',shown)
             self.assertNotIn('Codex private task',shown)
+            page.set_quota({'health': {'observed_at': datetime.now().timestamp(),
+                                       'has_rate_limits': False}})
+            self.assertIn('未提供额度字段', page.source.text())
             bubble.return_to_status()
             bubble.size_transition.complete()
             APP.processEvents()

@@ -114,7 +114,7 @@ class ClaudeUsageWindow(QWidget):
             bar.setStyleSheet('QProgressBar{background:#e6d9d0;border:0;border-radius:2px;}'
                               'QProgressBar::chunk{background:#c97642;border-radius:2px;}')
             quota_layout.addWidget(bar)
-            reset = QLabel('等待数据')
+            reset = QLabel('暂无额度')
             reset.setStyleSheet('font-size:10px;color:#756357;')
             quota_layout.addWidget(reset)
             self.quota_labels[key] = amount
@@ -141,7 +141,7 @@ class ClaudeUsageWindow(QWidget):
             detail.setStyleSheet('padding:8px 2px;border-bottom:1px solid #e6d9d0;')
             layout.addWidget(detail)
             self.details[key] = detail
-        self.source = QLabel('额度来自 Claude Code 状态栏；首次响应后显示。')
+        self.source = QLabel('尚未收到 Claude Code 状态栏数据。请确认终端 Claude Code 已登录，并在会话中发送消息。')
         self.source.setWordWrap(True)
         self.source.setStyleSheet('color:#756357;font-size:10px;')
         layout.addWidget(self.source)
@@ -174,12 +174,13 @@ class ClaudeUsageWindow(QWidget):
     def set_quota(self, snapshot):
         windows = snapshot.get('windows', {})
         observed = snapshot.get('observed_at', 0)
+        health = snapshot.get('health') or {}
         for key, label in (('five_hour','5 小时窗口'),('seven_day','本周窗口')):
             value = windows.get(key)
             if not value:
                 self.quota_labels[key].setText('—')
                 self.quota_bars[key].setValue(0)
-                self.reset_labels[key].setText('等待数据')
+                self.reset_labels[key].setText('暂无额度')
                 self.details[key].setText(label+'    暂无数据')
                 continue
             remaining = max(0, 100-value['used_percentage'])
@@ -192,6 +193,16 @@ class ClaudeUsageWindow(QWidget):
             age = max(0, time.time() - observed)
             stamp = datetime.fromtimestamp(observed).strftime('%m-%d %H:%M')
             self.source.setText(f'额度来自 Claude Code 状态栏 · 更新于 {stamp}' + ('（已过期）' if age > 900 else ''))
+        elif health.get('observed_at'):
+            age = max(0, time.time() - health['observed_at'])
+            if age > 900:
+                self.source.setText('Claude Code 状态栏超过 15 分钟没有更新；请确认终端会话仍在运行。')
+            elif health.get('has_rate_limits'):
+                self.source.setText('Claude Code 状态栏已运行，但没有提供有效的 5 小时或 7 天额度。')
+            else:
+                self.source.setText('Claude Code 状态栏已运行，但未提供额度字段；请检查终端 Claude Code 的订阅登录。')
+        else:
+            self.source.setText('尚未收到 Claude Code 状态栏数据。请确认终端 Claude Code 已登录，并在会话中发送消息。')
 
     def set_usage(self, snapshot):
         days = snapshot.get('days', [])
